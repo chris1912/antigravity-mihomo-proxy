@@ -1,0 +1,257 @@
+<Window x:Class="ProxyManager.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Mihomo Proxy Manager · Material" Icon="Assets/ProxyManager.ico" Height="940" Width="1420" MinHeight="800" MinWidth="1120"
+        Background="{DynamicResource CanvasBrush}" Closing="Window_Closing">
+  <!-- D 方案正式布局：保留事件与控件标识，不复制演示按钮；Codex，2026-11-13。 -->
+  <Window.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Themes/Material.xaml"/></ResourceDictionary.MergedDictionaries>
+    <!-- 工具栏等宽对齐，窄窗口允许文字换行，保留原操作入口；Codex，2026-11-13。 -->
+    <Style x:Key="ToolbarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="7,6"/>
+      <Setter Property="VerticalAlignment" Value="Stretch"/>
+      <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center"/></DataTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="ToolbarPrimaryButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/><Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <!-- 设置区减少纵向留白；仍保留完整编辑和键盘操作；Codex，2026-11-13。 -->
+    <Style x:Key="CompactInput" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+      <Setter Property="Padding" Value="6,3"/><Setter Property="Margin" Value="3,2"/>
+      <Setter Property="MinHeight" Value="28"/>
+    </Style>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Grid Margin="14">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="215"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Border x:Name="InstancesPanel" Grid.Column="0" Background="{DynamicResource SurfaceBrush}" CornerRadius="18" Padding="14" Margin="0,0,16,12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="工作空间" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="6,4,6,8"/>
+          <TextBlock Text="实例" FontSize="22" FontWeight="SemiBold" Margin="6,0,6,10"/>
+          <StackPanel Orientation="Horizontal">
+            <Button Content="＋ 新建" Click="AddInstance_Click"/>
+            <Button Content="删除" Click="DeleteInstance_Click"/>
+          </StackPanel>
+        </StackPanel>
+        <Button x:Name="SubscriptionPoolNavButton" DockPanel.Dock="Bottom" Content="订阅代理池" Click="OpenSubscriptionPool_Click" Margin="0,12,0,0" ToolTip="保存常用订阅地址，供各实例下拉选择。"/>
+        <ListBox x:Name="InstancesList" SelectionChanged="InstancesList_SelectionChanged" PreviewMouseLeftButtonDown="InstancesList_PreviewMouseLeftButtonDown" BorderThickness="0" Margin="0,8,0,0">
+          <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="2,5"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"/><TextBlock Text="{Binding Summary}" Opacity="0.8" FontSize="11" Margin="0,5,0,0"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+    <Border x:Name="EditorPanel" Grid.Column="1" Background="{DynamicResource SurfaceBrush}" CornerRadius="18" Padding="14" Margin="0,0,0,12">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0">
+          <DockPanel Margin="0,0,0,1">
+            <Button DockPanel.Dock="Right" Content="保存设置" Click="Save_Click" Style="{StaticResource ToolbarButton}"/>
+            <TextBlock Text="{Binding ElementName=NameBox, Path=Text}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </DockPanel>
+          <WrapPanel x:Name="AntigravityShortcutPanel" Visibility="Collapsed" Margin="0,4,0,6">
+            <Button x:Name="DesktopShortcutButton" Content="配置桌面代理快捷方式" Click="DesktopShortcut_Click" Style="{StaticResource ToolbarPrimaryButton}"/>
+            <Button Content="恢复桌面快捷方式" Click="RestoreShortcut_Click" Style="{StaticResource ToolbarButton}"/>
+            <Button Content="重新识别应用" Click="DiscoverApplications_Click" Style="{StaticResource ToolbarButton}"/>
+          </WrapPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="95"/><ColumnDefinition Width="*"/><ColumnDefinition Width="95"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Text="名称" VerticalAlignment="Center" Margin="4"/><TextBox x:Name="NameBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource CompactInput}"/>
+            <TextBlock Grid.Row="0" Grid.Column="2" Text="控制端口" VerticalAlignment="Center" Margin="4"/><TextBox x:Name="ControllerPortBox" Grid.Row="0" Grid.Column="3" Style="{StaticResource CompactInput}"/>
+            <TextBlock Grid.Row="1" Text="订阅地址" VerticalAlignment="Center" Margin="4"/>
+            <ComboBox x:Name="SubscriptionBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" IsEditable="True" IsTextSearchEnabled="False" TextSearch.TextPath="Url" StaysOpenOnEdit="True" SelectionChanged="SubscriptionChoice_SelectionChanged" Padding="6,3" MinHeight="28" Margin="3,2" MaxDropDownHeight="320" ToolTip="从订阅代理池选择地址，也可以手动输入；选好后点击加载订阅。">
+              <ComboBox.ItemTemplate><DataTemplate><StackPanel Margin="3"><TextBlock Text="{Binding Name}" FontWeight="SemiBold"/><TextBlock Text="{Binding Url}" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="780" ToolTip="{Binding Url}"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <WrapPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal">
+              <Button Content="复用主订阅" Click="ReuseSubscription_Click" Style="{StaticResource ToolbarButton}"/>
+              <Button Content="加载订阅（仅查看）" Click="LoadCached_Click" Style="{StaticResource ToolbarPrimaryButton}" ToolTip="优先使用缓存加载节点，不改变运行配置。"/>
+              <Button Content="强制刷新并应用" Click="ForceLoad_Click" Style="{StaticResource ToolbarButton}" ToolTip="重新下载订阅并应用到当前实例，不主动结束运行核心。"/>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                <CheckBox x:Name="StrictNoDirectBox" Content="严格无 DIRECT" FontSize="12" Margin="3,2,10,2" VerticalAlignment="Center" ToolTip="本实例不提供 DIRECT 回退，并过滤订阅中的 direct 节点；只约束进入本实例代理的流量。"/>
+                <CheckBox x:Name="DisableQuicBox" Content="禁用 QUIC" FontSize="12" Margin="3,2,10,2" VerticalAlignment="Center" ToolTip="应用后拒绝代理入口中的 UDP 443；通过本工具启动的 Chromium 程序另加 --disable-quic。"/>
+                <TextBlock Text="预期出口 IP" FontSize="12" VerticalAlignment="Center" Margin="3"/>
+                <TextBox x:Name="ExpectedIpBox" Width="130" Style="{StaticResource CompactInput}" ToolTip="留空表示未锁定；此值对本实例全部端口生效。"/>
+                <Button Content="锁定当前出口 IP" Click="LockCurrentIp_Click" Style="{StaticResource ToolbarButton}" ToolTip="查询已应用实例各端口的真实出口，一致后保存；失败保留原锁定值。"/>
+              </StackPanel>
+            </WrapPanel>
+            <TextBlock x:Name="SubscriptionStatusText" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Text="填写订阅地址后点击“加载订阅”。" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" Margin="5,1"/>
+            <TextBlock x:Name="SubscriptionSyncText" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Text="订阅状态未核实" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="5,1"/>
+          </Grid>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Margin="0">
+          <Grid Margin="0,1,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="320"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="95"/><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="代理端口" VerticalAlignment="Center" Margin="4"/>
+            <ComboBox x:Name="BindingSelector" Grid.Column="1" MinHeight="28" VerticalAlignment="Center" SelectionChanged="BindingSelector_SelectionChanged"
+                      ToolTip="选择要应用、即时切换或探测的本地代理端口；列表端口是本实例实际监听端口。">
+              <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding PreviewPort}"/></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock x:Name="SelectedBindingSummary" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="8,0,8,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
+            </Grid>
+            <UniformGrid Grid.Column="1" Columns="6">
+            <Button Content="＋ 端口" Click="AddBinding_Click" Style="{StaticResource ToolbarButton}" ToolTip="在本实例中增加独立代理监听端口。"/>
+            <Button Content="删除端口" Click="DeleteBinding_Click" Style="{StaticResource ToolbarButton}" ToolTip="从草稿中删除所选代理端口。"/>
+            <Button Content="两跳链路…" Click="EditChain_Click" Style="{StaticResource ToolbarButton}" ToolTip="为所选代理端口设置前置与落地节点。"/>
+            <Button Content="指派节点到端口" Click="AssignNode_Click" Style="{StaticResource ToolbarButton}" ToolTip="把节点表中的选择写入端口草稿；应用前不会改变运行流量。"/>
+            <Button Content="应用实例" Click="Apply_Click" Style="{StaticResource ToolbarPrimaryButton}" ToolTip="验证并应用本实例的全部端口和链路设置。"/>
+            <Button Content="即时切换" Click="Switch_Click" Style="{StaticResource ToolbarButton}" ToolTip="只切换所选代理端口的已应用节点，保持其他端口不变。"/>
+            </UniformGrid>
+          </Grid>
+        </StackPanel>
+        <UniformGrid Grid.Row="2" Columns="3" Margin="0,2,0,4">
+          <Border BorderBrush="{DynamicResource OutlineBrush}" BorderThickness="1" CornerRadius="10" Padding="2" Margin="3,0,5,0"><UniformGrid Columns="2">
+          <Button Content="测试延迟（选中）" Tag="basic-selected" Click="Probe_Click" Style="{StaticResource ToolbarButton}" ToolTip="顺序测试节点表中选中的一个或多个节点；只更新基础延迟。"/>
+          <Button Content="测试延迟（全部）" Tag="basic-all" Click="Probe_Click" Style="{StaticResource ToolbarButton}" ToolTip="顺序测试节点表中的全部节点；可取消，并逐项显示进度。"/>
+          </UniformGrid></Border>
+          <Border BorderBrush="{DynamicResource OutlineBrush}" BorderThickness="1" CornerRadius="10" Padding="2" Margin="3,0,5,0"><UniformGrid Columns="2">
+          <Button x:Name="BusinessProbeButton" Content="测 Gemini（选中）" Tag="business-selected" Click="Probe_Click" Style="{StaticResource ToolbarButton}" ToolTip="通过隔离端口检查与当前实例类型对应的服务端点；认证要求不代表业务不可用。"/>
+          <Button x:Name="BusinessProbeAllButton" Content="测 Gemini（全部）" Tag="business-all" Click="Probe_Click" Style="{StaticResource ToolbarButton}" ToolTip="顺序检查所有节点的服务端点与出口；可取消。"/>
+          </UniformGrid></Border>
+          <Border BorderBrush="{DynamicResource OutlineBrush}" BorderThickness="1" CornerRadius="10" Padding="2" Margin="3,0,3,0"><UniformGrid Columns="2">
+          <Button Content="链路与出口（选中）" Tag="exit-selected" Click="Probe_Click" Style="{StaticResource ToolbarButton}" ToolTip="用隔离链路核对选择组、提供器、出口 IP 与 IP 固定值，不请求业务服务。"/>
+          <Button Content="链路与出口（全部）" Tag="exit-all" Click="Probe_Click" Style="{StaticResource ToolbarButton}" ToolTip="顺序检查全部节点的隔离链路和出口 IP；可取消。"/>
+          </UniformGrid></Border>
+        </UniformGrid>
+        <DockPanel Grid.Row="3" LastChildFill="True" MinHeight="140">
+          <DockPanel DockPanel.Dock="Top" Margin="3,0,0,4">
+            <TextBlock Text="订阅节点" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+            <TextBlock Text="　Ctrl/Shift 多选；类型可悬停节点名称查看。" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <DataGrid x:Name="NodesGrid" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow"
+                    MinHeight="140" RowHeight="33" GridLinesVisibility="None" HorizontalGridLinesBrush="#E5E9EF" VerticalGridLinesBrush="Transparent"
+                    LoadingRow="NodesGrid_LoadingRow" EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling">
+            <DataGrid.Columns>
+              <DataGridTemplateColumn Header="节点" Width="280">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Type}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="绑定状态" Binding="{Binding BindingStatus}" Width="150">
+                <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding BindingStatus}"/></Style></DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+              <DataGridTextColumn Header="基础延迟" Binding="{Binding DisplayDelay}" Width="90"/>
+              <DataGridTemplateColumn Header="网络状态" Width="90">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding NetworkStatus}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProbeDetail}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Header="业务状态 / 出口 IP / 地区" Width="*" MinWidth="290">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding ProbeDetail}">
+                      <TextBlock.Text>
+                        <MultiBinding StringFormat="{}{0} · {1} · {2}">
+                          <Binding Path="BusinessStatus"/><Binding Path="ExitIp"/><Binding Path="Region"/>
+                        </MultiBinding>
+                      </TextBlock.Text>
+                    </TextBlock>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+        <StackPanel Grid.Row="4" Margin="0,5,0,0">
+          <Expander Header="端口详情与迁移信息" IsExpanded="False" Margin="3,0,3,0">
+            <DataGrid x:Name="BindingsGrid" Height="78" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single" IsReadOnly="False"
+                      SelectionChanged="BindingGrid_SelectionChanged" Margin="0,4,0,0">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="迁移源端口" Binding="{Binding OriginalPort, UpdateSourceTrigger=PropertyChanged}" Width="105">
+                  <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="仅用于核对旧版配置中的源端口；不会映射或替换 V2 代理端口。"/></Style></DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="代理端口" Binding="{Binding PreviewPort, UpdateSourceTrigger=PropertyChanged}" Width="105">
+                  <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="本实例实际监听和供应用程序连接的代理端口，例如 17880。"/></Style></DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="单跳节点" Binding="{Binding Node, UpdateSourceTrigger=PropertyChanged}" Width="*">
+                  <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="两跳链路端口请使用上方“两跳链路”设置。"/></Style></DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+              </DataGrid.Columns>
+            </DataGrid>
+          </Expander>
+          <Expander x:Name="GenericLaunchPanel" Header="出口锁定与程序启动" IsExpanded="False" Margin="3,0,3,0">
+            <Grid Margin="0,4,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="95"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+              <TextBlock Grid.Row="1" Text="程序路径" VerticalAlignment="Center" Margin="4"/><TextBox x:Name="ExecutableBox" Grid.Row="1" Grid.Column="1"/><Button Grid.Row="1" Grid.Column="2" Content="浏览…" Click="Browse_Click"/>
+              <TextBlock Grid.Row="2" Text="启动参数" VerticalAlignment="Center" Margin="4"/><TextBox x:Name="ArgumentsBox" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"/><Button x:Name="LocalLaunchButton" Grid.Row="2" Grid.Column="3" Content="本地启动" Click="Launch_Click"/>
+            </Grid>
+          </Expander>
+          <StackPanel x:Name="ChatGptPanel" Visibility="Collapsed" Margin="0,6,0,0">
+            <TextBlock x:Name="ChatGptDiscoveryText" Text="正在识别 ChatGPT…" TextWrapping="Wrap"/>
+            <TextBlock Text="ChatGPT 专用启动：自动查找已安装程序，自动配置代理参数和子进程环境，无需填写路径。" TextWrapping="Wrap" Margin="4"/>
+            <WrapPanel>
+              <Button Content="核验所有子进程实时连接" Click="ChatGptConnections_Click"/>
+              <Button Content="切回系统代理 (7897/7898)" Click="ChatGptSystemProxy_Click"/>
+              <Button Content="停止独立核心" Click="Stop_Click"/>
+              <Button x:Name="ChatGptGuardButton" Content="防串端口围栏：核对状态" Click="ChatGptGuard_Click"/>
+              <Button x:Name="ChatGptStartButton" Content="保存并启动 ChatGPT" Click="ChatGptStart_Click" Style="{StaticResource PrimaryButton}"/>
+            </WrapPanel>
+            <TextBlock Text="专用启动使用所选端口，部署参考版 Codex WinHTTP 模块并启用 Node 环境代理；请先正常退出 ChatGPT/Codex。启动后需用连接核验确认，出现系统代理或公网连接仍属未完成验证。" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="4"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+            <Button Content="停止实例" Click="Stop_Click"/><Button Content="核对并恢复配置" Click="Reconcile_Click"/>
+            <Button Content="连接报告" Click="Report_Click"/>
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <!-- 订阅池独立于实例草稿，右侧切页不会触发核心或订阅下载；Codex，2026-11-13。 -->
+    <Border x:Name="SubscriptionPoolPanel" Grid.Column="1" Visibility="Collapsed" Background="{DynamicResource SurfaceBrush}" CornerRadius="18" Padding="18" Margin="0,0,0,12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="返回当前实例" Click="CloseSubscriptionPool_Click"/><Button Content="保存订阅池" Click="SaveSubscriptionPool_Click" Style="{StaticResource PrimaryButton}"/></StackPanel>
+            <TextBlock Text="订阅代理池" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="添加常用订阅并保存，即可在各实例的订阅地址下拉框中选择，也支持手动输入地址。" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="3,8,3,6"/>
+          <StackPanel Orientation="Horizontal"><Button Content="＋ 新增订阅" Click="AddPoolEntry_Click"/><Button Content="删除选中" Click="DeletePoolEntries_Click"/></StackPanel>
+          <TextBlock x:Name="SubscriptionPoolStatus" Text="名称用于区分订阅；地址支持 HTTP 和 HTTPS。" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="3,6,3,10"/>
+        </StackPanel>
+        <DataGrid x:Name="SubscriptionPoolGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Extended" SelectionUnit="FullRow" RowHeight="44" HeadersVisibility="Column">
+          <DataGrid.Resources>
+            <!-- 订阅池使用普通白底文本框，选中行不沿用业务节点的紫色；Codex，2026-11-13。 -->
+            <SolidColorBrush x:Key="AccentBrush" Color="#4B5563"/>
+            <Style x:Key="PoolInput" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+              <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#172136"/>
+              <Setter Property="BorderBrush" Value="#9AA0AB"/><Setter Property="BorderThickness" Value="1"/>
+              <Setter Property="Padding" Value="7,4"/><Setter Property="Margin" Value="4,3"/>
+              <Setter Property="VerticalContentAlignment" Value="Center"/>
+            </Style>
+          </DataGrid.Resources>
+          <DataGrid.RowStyle><Style TargetType="DataGridRow">
+            <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#172136"/>
+            <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#F1F3F6"/></Trigger></Style.Triggers>
+          </Style></DataGrid.RowStyle>
+          <DataGrid.CellStyle><Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#172136"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridCell"><Border Background="{TemplateBinding Background}"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter>
+          </Style></DataGrid.CellStyle>
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Header="订阅名称" Width="220"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <TextBox x:Name="PoolNameInput" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource PoolInput}" ToolTip="填写便于区分的订阅名称。"/>
+            </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="订阅地址" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <TextBox Text="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource PoolInput}" ToolTip="填写完整的 HTTP 或 HTTPS 订阅地址。"/>
+            </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </Border>
+    <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="14" Padding="9">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="CancelButton" Content="取消操作" Click="Cancel_Click" IsEnabled="False"/>
+        <ProgressBar DockPanel.Dock="Left" x:Name="ProgressBar" Width="170" Height="9" IsIndeterminate="False" VerticalAlignment="Center" Margin="5,0,12,0"/>
+        <TextBlock x:Name="StatusText" Text="就绪" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

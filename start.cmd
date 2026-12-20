@@ -1,5 +1,3 @@
 @echo off
-setlocal
-cd /d "%~dp0"
-start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0start.ps1"
-endlocal
+"%~dp0MihomoProxyManager.exe" --project-root "%~dp0." %*
+exit /b %errorlevel%

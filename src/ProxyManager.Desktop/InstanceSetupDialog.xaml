@@ -1,0 +1,14 @@
+<Window x:Class="ProxyManager.Desktop.InstanceSetupDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="新建代理实例" Width="470" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Themes/Material.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
+  <!-- 模块与端口由用户明确填写；Codex，2026-11-13。 -->
+  <StackPanel Margin="20">
+    <Grid x:Name="NameRow" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text="实例名称" VerticalAlignment="Center"/><TextBox x:Name="InstanceNameBox" Grid.Column="1"/></Grid>
+    <Grid x:Name="KindRow" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text="模块类型" VerticalAlignment="Center"/><ComboBox x:Name="KindBox" Grid.Column="1" SelectedIndex="0"><ComboBoxItem Content="普通模组（Gemini / 通用代理）" Tag="general"/><ComboBoxItem Content="ChatGPT 模组（专用启动与连接核验）" Tag="chatgpt"/></ComboBox></Grid>
+    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text="代理端口" VerticalAlignment="Center"/><TextBox x:Name="PortBox" Grid.Column="1" ToolTip="手动输入 1–65535，例如 7901。"/></Grid>
+    <TextBlock Text="请手动填写端口，例如 7901；确认后检查配置和系统占用情况。" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="3,10,3,0"/>
+    <TextBlock x:Name="ErrorText" Foreground="Firebrick" TextWrapping="Wrap" Margin="3,8"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="取消" IsCancel="True"/><Button x:Name="ConfirmButton" Content="创建" IsDefault="True" Click="Confirm_Click" Style="{StaticResource PrimaryButton}"/></StackPanel>
+  </StackPanel>
+</Window>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup><PackageReference Include="YamlDotNet" Version="18.1.0" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="ProxyManager.Desktop" /></ItemGroup>
+  <!-- 未确认许可的本地辅助模块不属于公开源码必需项；缺失时仍允许构建基础功能。 -->
+  <ItemGroup Condition="Exists('Native/codex-winhttp.dll')"><EmbeddedResource Include="Native/codex-winhttp.dll" LogicalName="ProxyManager.CodexWinHttp" /></ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/ProxyManager.Core/ProxyManager.Core.csproj" />
+  <Project Path="src/ProxyManager.Desktop/ProxyManager.Desktop.csproj" />
+  <Project Path="src/ProxyManager.Cli/ProxyManager.Cli.csproj" />
+  <Project Path="tests/ProxyManager.Tests/ProxyManager.Tests.csproj" />
+</Solution>

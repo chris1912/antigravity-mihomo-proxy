@@ -1,8 +1,8 @@
-# 用户私有配置与密钥
-config/settings.json
-
-# 环境变量、私钥与证书容器 / Environment files, private keys and certificate stores
-# Codex，2026-09-30：公开源码不包含本机凭据文件。
+# 私有运行数据与本地发行物 / Private runtime and local distributions
+runtime/
+app/
+releases/
+.codex/
 .env
 .env.*
 *.pem
@@ -10,28 +10,16 @@ config/settings.json
 *.p12
 *.pfx
 *.log
-
-# 运行时生成数据与日志
-runtime/*
-!runtime/.gitkeep
-!runtime/instances/
-runtime/instances/*
-!runtime/instances/.gitkeep
-logs/*
-!logs/.gitkeep
-cache.db
-*.backup
-*.tmp
-*.corrupt*
-
-# 订阅缓存与规则集
-providers/*
-!providers/.gitkeep
-
-# 辅助测试与中间目录
-.codex/
-dist/
 *.zip
-
-# 大文件二进制核心（通过安装器/包自动管理）
+*.bundle
+*.tmp
+# 构建和检查输出 / Build and validation output
+**/bin/
+**/obj/
+**/TestResults/
 mihomo.exe
+MihomoProxyManager.exe
+MihomoProxyCli.exe
+
+# 私人审核记录
+CODEX_AUDIT_FIX_PLAN.md
