@@ -7,6 +7,11 @@
 
 ## 应用启动约束
 
+- 管理器启动时显式设置 ProxyManager.Desktop.Manager 应用标识，防止 Windows 按 Antigravity 快捷方式给管理器分组和显示错误图标；保留原紫色图标。
+
+- 快捷方式 Arguments 统一使用 ShortcutArguments 的 Windows argv 转义；闭引号前尾随反斜杠必须翻倍，不通过删尾斜杠破坏盘符根目录。
+- 回归使用 CommandLineToArgvW 和临时 LNK 保存读回，覆盖空格、中文、UNC、尾随斜杠和盘符根目录。
+
 - Antigravity 模组只支持 App，自动发现不回退到 IDE，有效旧 IDE 路径也应迁移。
 - 打开界面识别应用；ChatGPT 启动时再次识别，避免安装更新导致旧路径失效。
 - 本地启动和桌面快捷方式统一走管理器 LaunchAsync，使用明确实例与绑定 ID。

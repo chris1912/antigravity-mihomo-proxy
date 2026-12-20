@@ -11,6 +11,10 @@ namespace ProxyManager.Desktop;
 /// <summary>协调桌面、无界面后台实例与退出；Codex，2026-11-12。</summary>
 public partial class App : System.Windows.Application
 {
+    // 管理器和 Antigravity 快捷方式共用 EXE 时仍保持独立任务栏身份；Codex。
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
     private Mutex? _mutex;
     private PipeServer? _pipeServer;
     private ManagerCoordinator? _manager;
@@ -32,6 +36,7 @@ public partial class App : System.Windows.Application
     /// <summary>初始化独立管理器、当前用户管道与桌面入口；Codex，2026-11-12。</summary>
     protected override async void OnStartup(StartupEventArgs e)
     {
+        System.Runtime.InteropServices.Marshal.ThrowExceptionForHR(SetCurrentProcessExplicitAppUserModelID("ProxyManager.Desktop.Manager"));
         base.OnStartup(e);
         try
         {

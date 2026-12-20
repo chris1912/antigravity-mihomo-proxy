@@ -83,7 +83,7 @@ public partial class MainWindow
                 try
                 {
                     shortcut.TargetPath = executable;
-                    shortcut.Arguments = $"--project-root \"{_projectRoot}\" --launch-instance \"{_draft.Id}\" --binding \"{binding.Id}\"";
+                    shortcut.Arguments = ShortcutArguments.Build(_projectRoot, _draft.Id, binding.Id);
                     shortcut.WorkingDirectory = _projectRoot;
                     shortcut.IconLocation = _draft.Launch.ExecutablePath + ",0";
                     shortcut.Description = $"Antigravity App · 代理端口 {binding.PreviewPort}";
