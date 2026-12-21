@@ -96,7 +96,7 @@ public partial class App : System.Windows.Application
             {
                 InstanceProfile instance = _manager.Settings.Instances.SingleOrDefault(candidate => candidate.Id == _launchInstanceId)
                     ?? throw new InvalidOperationException("找不到要启动的实例：" + _launchInstanceId);
-                string bindingId = _launchBindingId ?? instance.Bindings.FirstOrDefault()?.Id
+                string bindingId = _launchBindingId ?? instance.ActiveBindings.FirstOrDefault()?.Id
                     ?? throw new InvalidOperationException("所选实例没有可用端口绑定");
                 int launchExitCode = await _manager.LaunchAsync(instance.Id, bindingId, [], CancellationToken.None);
                 if (launchExitCode != 0)
@@ -210,6 +210,7 @@ public partial class App : System.Windows.Application
             {
                 foreach (JsonElement binding in bindings.EnumerateArray())
                 {
+                    if (binding.TryGetProperty("assigned", out JsonElement assigned) && assigned.ValueKind == JsonValueKind.False) { continue; }
                     if (binding.TryGetProperty("id", out JsonElement bindingId) && !string.IsNullOrWhiteSpace(bindingId.GetString()))
                     {
                         return bindingId.GetString() ?? throw new InvalidOperationException("端口绑定 ID 无效");

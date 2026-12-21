@@ -176,6 +176,60 @@ public sealed class ManagerCoordinator : IDisposable
         }
     }
 
+    /// <summary>只清除在已成功读取的对应订阅中消失的选择，端口与两跳配置原样保留。Codex，2026-10-17。</summary>
+    internal static void ClearMissingSelections(InstanceProfile profile, List<NodeInfo> nodes)
+    {
+        var names = nodes.Select(node => node.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var binding in profile.Bindings)
+        {
+            if (binding.Chain is not { Enabled: true } chain)
+            {
+                if (!string.IsNullOrWhiteSpace(profile.SubscriptionUrl) && !names.Contains(binding.Node)) { binding.Node = ""; }
+                continue;
+            }
+            if (chain.FrontMode == "subscription" && !names.Contains(chain.FrontNode)) { chain.FrontNode = ""; }
+            if (chain.LandingMode == "subscription" && !names.Contains($"[{ConfigGenerator.LandingProvider(binding)}] {chain.LandingNode}"))
+            {
+                chain.LandingNode = "";
+            }
+        }
+        return;
+    }
+
+    /// <summary>缓存仅用于决定是否重新读取，不能直接据此删除用户选择。Codex，2026-10-17。</summary>
+    internal static bool HasMissingSelections(InstanceProfile profile)
+    {
+        var copy = JsonDefaults.Clone(profile);
+        ClearMissingSelections(copy, profile.CachedNodes);
+        return copy.ActiveBindings.Count() != profile.ActiveBindings.Count();
+    }
+
+    /// <summary>目录和端口选择在同一次设置写入中更新，写入失败还原原对象。Codex，2026-10-17。</summary>
+    private async Task SaveCatalogAsync(InstanceProfile instance, List<NodeInfo> nodes, CancellationToken token)
+    {
+        if (nodes.Count == 0) { throw new InvalidDataException("订阅未返回节点，已保留原绑定。"); }
+        var previous = instance.Bindings;
+        var oldNodes = instance.CachedNodes;
+        var edited = JsonDefaults.Clone(instance);
+        ClearMissingSelections(edited, nodes);
+        await CommitSettingsChangeAsync(
+            () => { instance.Bindings = edited.Bindings; instance.CachedNodes = nodes; },
+            () => { instance.Bindings = previous; instance.CachedNodes = oldNodes; }, token).ConfigureAwait(false);
+        return;
+    }
+
+    internal static string IdleSummary(InstanceProfile instance)
+    {
+        var idle = instance.Bindings.Where(item => !item.IsAssigned).Select(item => item.PreviewPort).ToArray();
+        return idle.Length == 0 ? "" : $"未指派端口 {string.Join("、", idle)} 将跳过监听。";
+    }
+
+    private static void RequireAssigned(PortBinding binding)
+    {
+        if (!binding.IsAssigned) { throw new InvalidOperationException($"端口 {binding.PreviewPort} 未指派，请选择节点并应用实例。"); }
+        return;
+    }
+
     /// <summary>读取订阅目录，不应用业务端口或要求旧节点仍存在；Codex，2026-11-12。</summary>
     public async Task<OperationResult> LoadSubscriptionAsync(string instanceId, bool forceRefresh, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
@@ -197,7 +251,7 @@ public sealed class ManagerCoordinator : IDisposable
             {
                 InstanceProfile instance = GetInstance(instanceId);
                 RequireMutable(instance);
-                if (apply)
+                if (apply && !forceRefresh)
                 {
                     ValidateSelectionsForApply(instance);
                 }
@@ -209,10 +263,9 @@ public sealed class ManagerCoordinator : IDisposable
                 {
                     List<NodeInfo> nodes = await ValidateCandidateAsync(instance, snapshots, progress, operationId, started, linked.Token, catalogOnly: true).ConfigureAwait(false);
                     if (nodes.Count == 0) { throw new InvalidDataException("订阅没有返回可选择的节点，请检查订阅格式"); }
-                    List<NodeInfo> previous = instance.CachedNodes;
-                    await CommitSettingsChangeAsync(() => instance.CachedNodes = nodes, () => instance.CachedNodes = previous, linked.Token).ConfigureAwait(false);
+                    await SaveCatalogAsync(instance, nodes, linked.Token).ConfigureAwait(false);
                     await PromoteSnapshotsAsync(snapshots, linked.Token).ConfigureAwait(false);
-                    return new OperationResult(true, "Loaded", "已加载 " + nodes.Count + " 个节点；请选好节点后点击“应用实例”");
+                    return new OperationResult(true, "Loaded", $"已加载 {nodes.Count} 个节点。{IdleSummary(instance)}请指派节点后应用实例。");
                 }
                 catch
                 {
@@ -264,7 +317,7 @@ public sealed class ManagerCoordinator : IDisposable
         {
             InstanceProfile instance = GetInstance(instanceId);
             if (instance.NeedsReconcile || string.IsNullOrWhiteSpace(instance.AppliedConfigPath) || !File.Exists(instance.AppliedConfigPath)) { return "订阅状态未核实"; }
-            IReadOnlyList<string> urls = RequiredSubscriptionUrls(instance);
+            IReadOnlyList<string> urls = RequiredSubscriptionUrls(instance, activeOnly: true);
             if (urls.Count == 0) { return "订阅状态未核实"; }
             Dictionary<string, SubscriptionSnapshot> snapshots = new(StringComparer.Ordinal);
             foreach (string url in urls)
@@ -317,6 +370,16 @@ public sealed class ManagerCoordinator : IDisposable
             RequireMutable(candidate);
             ValidateSelectionsForApply(candidate);
             snapshots = await LoadSnapshotsAsync(candidate, false, linked.Token).ConfigureAwait(false);
+            if (snapshots.Count > 0 && (!AppliedSnapshotsMatch(candidate, snapshots) || HasMissingSelections(candidate)))
+            {
+                var nodes = await ValidateCandidateAsync(candidate, snapshots, progress, Guid.NewGuid().ToString("N"), _timeProvider.GetTimestamp(), linked.Token, catalogOnly: true).ConfigureAwait(false);
+                var requested = candidate.ActiveBindings.Select(item => item.Id).ToArray();
+                ClearMissingSelections(candidate, nodes);
+                if (!requested.SequenceEqual(candidate.ActiveBindings.Select(item => item.Id)))
+                {
+                    throw new InvalidDataException(IdleSummary(candidate) + "请先加载订阅更新绑定，再应用实例。");
+                }
+            }
             _ = await ValidateCandidateAsync(candidate, snapshots, progress, Guid.NewGuid().ToString("N"), _timeProvider.GetTimestamp(), linked.Token).ConfigureAwait(false);
             await PromoteSnapshotsAsync(snapshots, linked.Token).ConfigureAwait(false);
             return new OperationResult(true, "Validated", "候选配置已验证；尚未停止占用者或改变业务监听");
@@ -372,6 +435,7 @@ public sealed class ManagerCoordinator : IDisposable
             }
 
             PortBinding binding = FindBinding(instance, bindingId);
+            RequireAssigned(binding);
             if (string.IsNullOrWhiteSpace(instance.AppliedConfigPath) || !File.Exists(instance.AppliedConfigPath))
             {
                 return new OperationResult(false, "NotApplied", "先应用一次经过验证的实例配置");
@@ -707,6 +771,11 @@ public sealed class ManagerCoordinator : IDisposable
             report.Append("固定出口: ").AppendLine(string.IsNullOrWhiteSpace(instance.ExpectedExitIp) ? "未设置" : SafeLine(instance.ExpectedExitIp));
             foreach (PortBinding binding in instance.Bindings)
             {
+                if (!binding.IsAssigned)
+                {
+                    report.AppendLine($"端口 {binding.PreviewPort} 未指派，应用时跳过。");
+                    continue;
+                }
                 string? selected = await client.GetSelectionAsync(binding.GroupName, cancellationToken).ConfigureAwait(false);
                 int owned = connections.Count(connection => MihomoClient.IsOwnedConnection(connection, binding));
                 report.Append("127.0.0.1:").Append(binding.PreviewPort.ToString(CultureInfo.InvariantCulture)).Append(" -> ").Append(SafeLine(selected ?? "未读回"));
@@ -744,6 +813,7 @@ public sealed class ManagerCoordinator : IDisposable
             InstanceProfile instance = GetInstance(instanceId);
             RequireMutable(instance);
             PortBinding binding = FindBinding(instance, bindingId);
+            RequireAssigned(binding);
             if (string.IsNullOrWhiteSpace(instance.AppliedConfigPath) || !File.Exists(instance.AppliedConfigPath))
             {
                 throw new InvalidOperationException("先应用一次经过验证的实例配置");
@@ -778,7 +848,26 @@ public sealed class ManagerCoordinator : IDisposable
     {
         try
         {
-            bool unchanged = ConfigGenerator.MatchesAppliedConfig(instance, GetInstanceSecret(instance.Id)) && AppliedSnapshotsMatch(instance, snapshots);
+            InstanceProfile stored = instance;
+            bool sameSources = AppliedSnapshotsMatch(instance, snapshots);
+            bool catalogUpdated = (!sameSources || refreshCatalog || HasMissingSelections(instance)) && snapshots.Count > 0;
+            if (catalogUpdated)
+            {
+                // 只以本次快照的实际解析结果解除失效绑定，不能凭上次缓存猜测。Codex，2026-10-17。
+                var catalog = await ValidateCandidateAsync(instance, snapshots, progress, operationId, started, cancellationToken, catalogOnly: true).ConfigureAwait(false);
+                // 应用期间先编辑副本，配置验证失败时不把中间状态写回持久设置。
+                if (catalog.Count == 0) { throw new InvalidDataException("订阅未返回节点，已保留原绑定。"); }
+                instance = JsonDefaults.Clone(stored);
+                ClearMissingSelections(instance, catalog);
+                instance.CachedNodes = catalog;
+                if (!instance.ActiveBindings.Any())
+                {
+                    await SaveCatalogAsync(stored, catalog, cancellationToken).ConfigureAwait(false);
+                    await PromoteSnapshotsAsync(snapshots, cancellationToken).ConfigureAwait(false);
+                    return new OperationResult(false, "NeedsAssignment", "已加载新订阅，所有端口均未指派。请选择节点后再应用，原监听保持不变。");
+                }
+            }
+            bool unchanged = sameSources && ConfigGenerator.MatchesAppliedConfig(instance, GetInstanceSecret(instance.Id));
             if (unchanged)
             {
                 Report(progress, operationId, "verify-current", "配置结构未变化，正在核对运行状态", started);
@@ -800,21 +889,21 @@ public sealed class ManagerCoordinator : IDisposable
                 if (selectionsApplied)
                 {
                     await VerifyExpectedExitIpsAsync(instance, cancellationToken).ConfigureAwait(false);
-                    if (refreshCatalog)
+                    if (catalogUpdated)
                     {
-                        List<NodeInfo> nodes = await ReadAvailableNodesAsync(existingClient, instance, cancellationToken).ConfigureAwait(false);
-                        List<NodeInfo> previousNodes = instance.CachedNodes;
-                        await CommitSettingsChangeAsync(() => instance.CachedNodes = nodes, () => instance.CachedNodes = previousNodes, cancellationToken).ConfigureAwait(false);
+                        await SaveCatalogAsync(stored, instance.CachedNodes, cancellationToken).ConfigureAwait(false);
                     }
                     await PromoteSnapshotsAsync(snapshots, cancellationToken).ConfigureAwait(false);
                     TryDeleteLegacyFingerprint(Path.Combine(_store.GetInstanceDirectory(instance.Id), "applied.sha256"));
-                    return new OperationResult(true, "Unchanged", "当前已应用配置结构一致；核心和选择组已读回确认");
+                    return new OperationResult(true, "Unchanged", "核心和选择组已读回确认。" + IdleSummary(instance));
                 }
             }
 
             Report(progress, operationId, "candidate-config", "正在生成隔离候选配置", started);
-            List<NodeInfo> candidateNodes = await ValidateCandidateAsync(instance, snapshots, progress, operationId, started, cancellationToken).ConfigureAwait(false);
+            _ = await ValidateCandidateAsync(instance, snapshots, progress, operationId, started, cancellationToken).ConfigureAwait(false);
             string oldConfigPath = instance.AppliedConfigPath;
+            // 停止后直接启动新配置，避免旧配置短暂重新占用已经闲置的端口。
+            if (_processManager is CoreProcessManager core && !core.HasRunningOwner(instance.Id)) { oldConfigPath = ""; }
             ConfigTopology? oldTopology = !string.IsNullOrWhiteSpace(oldConfigPath) && File.Exists(oldConfigPath)
                 ? ReadConfigTopology(oldConfigPath)
                 : null;
@@ -852,17 +941,20 @@ public sealed class ManagerCoordinator : IDisposable
                 await VerifyProvidersAsync(client, instance, cancellationToken).ConfigureAwait(false);
                 await VerifyAndApplySelectionsAsync(client, instance, cancellationToken).ConfigureAwait(false);
                 await VerifyExpectedExitIpsAsync(instance, cancellationToken).ConfigureAwait(false);
-                string previousPath = instance.AppliedConfigPath;
-                List<NodeInfo> previousNodes = instance.CachedNodes;
-                await CommitSettingsChangeAsync(() => { instance.AppliedConfigPath = newConfigPath; if (refreshCatalog) { instance.CachedNodes = candidateNodes; } },
-                    () => { instance.AppliedConfigPath = previousPath; instance.CachedNodes = previousNodes; }, cancellationToken).ConfigureAwait(false);
+                string previousPath = stored.AppliedConfigPath;
+                var previousNodes = stored.CachedNodes;
+                var previousBindings = stored.Bindings;
+                await CommitSettingsChangeAsync(
+                    () => { stored.AppliedConfigPath = newConfigPath; stored.Bindings = instance.Bindings; stored.CachedNodes = instance.CachedNodes; },
+                    () => { stored.AppliedConfigPath = previousPath; stored.Bindings = previousBindings; stored.CachedNodes = previousNodes; },
+                    cancellationToken).ConfigureAwait(false);
             }
             catch (Exception failure)
             {
                 bool recovered = await TryRollbackConfigurationAsync(instance, client, oldConfigPath, oldTopology, oldSelections, oldStateCaptured, productionStarted, newConfigAttempted).ConfigureAwait(false);
                 if (!recovered)
                 {
-                    await MarkNeedsReconcileAsync(instance).ConfigureAwait(false);
+                    await MarkNeedsReconcileAsync(stored).ConfigureAwait(false);
                     await RejectSnapshotsAsync(snapshots).ConfigureAwait(false);
                     return new OperationResult(false, "NeedsReconcile", "配置应用状态未知；已锁定后续写操作。失败原因：" + SafeFailureMessage(failure));
                 }
@@ -883,7 +975,7 @@ public sealed class ManagerCoordinator : IDisposable
 
             TryDeleteLegacyFingerprint(Path.Combine(_store.GetInstanceDirectory(instance.Id), "applied.sha256"));
             Report(progress, operationId, "complete", cacheWarning ? "核心已应用，缓存索引更新待重试" : "实例配置已应用并读回确认", started);
-            return new OperationResult(true, cacheWarning ? "AppliedWithCacheWarning" : "Applied", cacheWarning ? "配置已生效，快照索引暂未写入" : "配置已验证并应用");
+            return new OperationResult(true, cacheWarning ? "AppliedWithCacheWarning" : "Applied", (cacheWarning ? "配置已生效，快照索引暂未写入。" : "配置已验证并应用。") + IdleSummary(instance));
         }
         catch (OperationCanceledException) when (timeoutToken.IsCancellationRequested && !callerCancellationToken.IsCancellationRequested)
         {
@@ -912,9 +1004,10 @@ public sealed class ManagerCoordinator : IDisposable
     {
         string candidateId = "candidate-" + Guid.NewGuid().ToString("N");
         string candidateDirectory = Path.Combine(_processManager.RuntimeRoot, "candidates", candidateId);
-        InstanceProfile candidate = CreateCandidateProfile(source, candidateId);
+        InstanceProfile candidate = CreateCandidateProfile(source, candidateId, catalogOnly);
         if (catalogOnly)
         {
+            candidate.CatalogOnly = true;
             EnsureCatalogBinding(candidate);
             foreach (PortBinding binding in candidate.Bindings)
             {
@@ -948,9 +1041,10 @@ public sealed class ManagerCoordinator : IDisposable
     }
 
     /// <summary>为单实例克隆分配项目端口池内唯一候选端口；前置本地跳板仍指向原端口；Codex，2026-11-12。</summary>
-    private InstanceProfile CreateCandidateProfile(InstanceProfile source, string candidateId)
+    private InstanceProfile CreateCandidateProfile(InstanceProfile source, string candidateId, bool catalogOnly)
     {
         InstanceProfile candidate = JsonDefaults.Clone(source);
+        if (!catalogOnly) { candidate.Bindings.RemoveAll(binding => !binding.IsAssigned); }
         candidate.Id = candidateId;
         candidate.AppliedConfigPath = "";
         candidate.NeedsReconcile = false;
@@ -1138,7 +1232,7 @@ public sealed class ManagerCoordinator : IDisposable
     /// <summary>通过本地 TCP 握手确认生成的 mixed listener 可达；Codex，2026-11-12。</summary>
     private static async Task VerifyPreviewListenersAsync(InstanceProfile instance, CancellationToken cancellationToken)
     {
-        foreach (PortBinding binding in instance.Bindings)
+        foreach (PortBinding binding in instance.ActiveBindings)
         {
             using TcpClient probe = new();
             try
@@ -1293,6 +1387,7 @@ public sealed class ManagerCoordinator : IDisposable
             InstanceProfile instance = GetInstance(instanceId);
             RequireMutable(instance);
             PortBinding selected = FindBinding(instance, bindingId);
+            RequireAssigned(selected);
             if (string.IsNullOrWhiteSpace(instance.AppliedConfigPath)) { throw new InvalidOperationException("请先应用实例，再锁定实际出口"); }
             VerifyAppliedConfigMatches(instance);
             IMihomoClient client = GetClient(instance.Id, instance.ControllerPort, GetInstanceSecret(instance.Id));
@@ -1300,7 +1395,7 @@ public sealed class ManagerCoordinator : IDisposable
             await VerifyCurrentSelectionsAsync(client, instance, budget.Token).ConfigureAwait(false);
             string actual = await _exitIpProbe(selected.PreviewPort, budget.Token).ConfigureAwait(false);
             if (!IPAddress.TryParse(actual.Trim(), out IPAddress? address)) { throw new InvalidDataException("当前出口查询未返回有效 IP，原锁定值保留"); }
-            foreach (PortBinding binding in instance.Bindings.Where(item => item.Id != selected.Id))
+            foreach (PortBinding binding in instance.ActiveBindings.Where(item => item.Id != selected.Id))
             {
                 string other = await _exitIpProbe(binding.PreviewPort, budget.Token).ConfigureAwait(false);
                 if (!IPAddress.TryParse(other.Trim(), out IPAddress? otherAddress) || !address.Equals(otherAddress))
@@ -1337,7 +1432,7 @@ public sealed class ManagerCoordinator : IDisposable
 
         try
         {
-            foreach (PortBinding binding in instance.Bindings)
+            foreach (PortBinding binding in instance.ActiveBindings)
             {
                 string actual = await _exitIpProbe(binding.PreviewPort, linked.Token).ConfigureAwait(false);
                 if (!IPAddress.TryParse(actual, out IPAddress? actualAddress) || !expectedAddress.Equals(actualAddress))
@@ -1445,6 +1540,7 @@ public sealed class ManagerCoordinator : IDisposable
     /// <summary>结构相同也核对订阅原文，避免同名节点换地址后仍使用旧快照；Codex，2026-11-14。</summary>
     private bool AppliedSnapshotsMatch(InstanceProfile instance, IReadOnlyDictionary<string, SubscriptionSnapshot> desired)
     {
+        if (string.IsNullOrWhiteSpace(instance.AppliedConfigPath) || !File.Exists(instance.AppliedConfigPath)) { return false; }
         try
         {
             return SnapshotContentsMatch(instance, desired);
@@ -1526,7 +1622,7 @@ public sealed class ManagerCoordinator : IDisposable
         Dictionary<string, SubscriptionSnapshot> snapshots = new(StringComparer.Ordinal);
         string generationDirectory = Path.GetDirectoryName(instance.AppliedConfigPath) ?? throw new InvalidDataException("已应用配置目录无效");
         string providerDirectory = Path.Combine(generationDirectory, "providers");
-        foreach (string url in RequiredSubscriptionUrls(instance))
+        foreach (string url in RequiredSubscriptionUrls(instance, activeOnly: true))
         {
             string providerName;
             if (string.Equals(url, instance.SubscriptionUrl, StringComparison.Ordinal))
@@ -1535,7 +1631,7 @@ public sealed class ManagerCoordinator : IDisposable
             }
             else
             {
-                PortBinding binding = instance.Bindings.FirstOrDefault(candidate => candidate.Chain is { Enabled: true, LandingMode: "subscription" } chain &&
+                PortBinding binding = instance.ActiveBindings.FirstOrDefault(candidate => candidate.Chain is { Enabled: true, LandingMode: "subscription" } chain &&
                     string.Equals(string.IsNullOrWhiteSpace(chain.LandingSubscriptionUrl) ? instance.SubscriptionUrl : chain.LandingSubscriptionUrl, url, StringComparison.Ordinal))
                     ?? throw new InvalidDataException("当前 generation 缺少所需订阅提供器");
                 providerName = ConfigGenerator.LandingProvider(binding);
@@ -1572,7 +1668,7 @@ public sealed class ManagerCoordinator : IDisposable
     }
 
     /// <summary>读取主订阅与启用订阅落地模式实际使用的 URL 集合；Codex，2026-11-12。</summary>
-    private static IReadOnlyList<string> RequiredSubscriptionUrls(InstanceProfile instance)
+    private static IReadOnlyList<string> RequiredSubscriptionUrls(InstanceProfile instance, bool activeOnly = false)
     {
         HashSet<string> urls = new(StringComparer.Ordinal);
         if (!string.IsNullOrWhiteSpace(instance.SubscriptionUrl))
@@ -1580,7 +1676,7 @@ public sealed class ManagerCoordinator : IDisposable
             urls.Add(instance.SubscriptionUrl);
         }
 
-        foreach (PortBinding binding in instance.Bindings)
+        foreach (PortBinding binding in (activeOnly ? instance.ActiveBindings : instance.Bindings))
         {
             if (binding.Chain is { Enabled: true, LandingMode: "subscription" } chain)
             {
@@ -1604,7 +1700,7 @@ public sealed class ManagerCoordinator : IDisposable
             providers.Add(MainProvider);
         }
 
-        foreach (PortBinding binding in instance.Bindings)
+        foreach (PortBinding binding in instance.ActiveBindings)
         {
             if (binding.Chain is { Enabled: true, LandingMode: "subscription" })
             {
@@ -1619,7 +1715,7 @@ public sealed class ManagerCoordinator : IDisposable
     private static IReadOnlyList<string> RequiredGroups(InstanceProfile instance)
     {
         HashSet<string> groups = new(StringComparer.Ordinal);
-        foreach (PortBinding binding in instance.Bindings)
+        foreach (PortBinding binding in instance.ActiveBindings)
         {
             groups.Add(binding.GroupName);
             if (binding.Chain is { Enabled: true, FrontMode: "subscription" })
@@ -1631,17 +1727,18 @@ public sealed class ManagerCoordinator : IDisposable
         return groups.ToArray();
     }
 
-    /// <summary>完整应用前检查所有订阅型业务出口均有明确保存选择；Codex，2026-11-12。</summary>
+    /// <summary>至少一个端口具备完整出口才能应用，其他端口只保留草稿。Codex，2026-10-17。</summary>
     private static void ValidateSelectionsForApply(InstanceProfile instance)
     {
+        if (instance.ActiveBindings.Any()) { return; }
+        if (instance.Bindings.Count == 0) { throw new InvalidDataException("请先添加端口并指派节点。"); }
         foreach (PortBinding binding in instance.Bindings)
         {
             if (binding.Chain is not { Enabled: true } chain)
             {
-                if ((string.IsNullOrWhiteSpace(binding.Node) && !string.IsNullOrWhiteSpace(instance.SubscriptionUrl)) ||
-                    (string.IsNullOrWhiteSpace(binding.Node) && (instance.StrictNoDirect || string.Equals(instance.Kind, "chatgpt", StringComparison.OrdinalIgnoreCase))))
+                if (string.IsNullOrWhiteSpace(binding.Node))
                 {
-                    throw new InvalidDataException("端口 " + binding.PreviewPort.ToString(CultureInfo.InvariantCulture) + " 尚未选择出口节点");
+                    throw new InvalidDataException("尚未选择出口节点，请至少指派一个端口。" + IdleSummary(instance));
                 }
 
                 continue;
@@ -1746,7 +1843,7 @@ public sealed class ManagerCoordinator : IDisposable
     /// <summary>列出所有候选核心实际会绑定的 controller 和 mixed listener；Codex，2026-11-12。</summary>
     private static IReadOnlyCollection<int> CandidatePorts(InstanceProfile candidate)
     {
-        return candidate.Bindings.Select(static binding => binding.PreviewPort).Append(candidate.ControllerPort).ToArray();
+        return candidate.ActiveBindings.Select(static binding => binding.PreviewPort).Append(candidate.ControllerPort).ToArray();
     }
 
     /// <summary>确认旧 generation 控制器端口与当前设置一致，决定重启时使用新配置；Codex，2026-11-12。</summary>

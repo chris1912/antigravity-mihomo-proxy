@@ -62,7 +62,7 @@ public partial class MainWindow
             await DiscoverApplicationsAsync();
             if (string.IsNullOrWhiteSpace(_draft.Launch.ExecutablePath)) { throw new InvalidOperationException("请先识别 Antigravity App。"); }
             var saved = _manager.Settings.Instances.Single(item => item.Id == _draft.Id);
-            if (!saved.Bindings.Any(item => item.Id == binding.Id && item.PreviewPort == binding.PreviewPort))
+            if (!saved.ActiveBindings.Any(item => item.Id == binding.Id && item.PreviewPort == binding.PreviewPort))
             {
                 throw new InvalidOperationException("端口尚未保存，请先应用实例再配置快捷方式。");
             }

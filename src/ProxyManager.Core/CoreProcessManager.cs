@@ -64,6 +64,13 @@ public sealed class CoreProcessManager : ICoreProcessManager
     /// <summary>V2 独立运行根目录；Codex，2026-11-12。</summary>
     public string RuntimeRoot { get; }
 
+    /// <summary>仅在旧核心仍归本实例所有时捕获旧配置用于回滚。Codex，2026-10-17。</summary>
+    internal bool HasRunningOwner(string instanceId)
+    {
+        ProcessManifest? manifest = ReadManifest(ValidateRuntimeId(instanceId));
+        return manifest is not null && VerifyManifestOwner(manifest, allowReusedPidOnStart: true);
+    }
+
     /// <summary>供界面只读核实清单归属，拒绝用命令行子串放行端口冲突；Codex，2026-11-14。</summary>
     public bool IsVerifiedOwner(string runtimeId, int processId)
     {
@@ -500,7 +507,7 @@ public sealed class CoreProcessManager : ICoreProcessManager
 
     private static IReadOnlyCollection<int> InstancePorts(InstanceProfile instance)
     {
-        return instance.Bindings.Select(static binding => binding.PreviewPort).ToArray();
+        return instance.ActiveBindings.Select(static binding => binding.PreviewPort).ToArray();
     }
 
     /// <summary>验证端口合法、互异且可绑定；冲突时不停止占用进程；Codex，2026-11-12。</summary>

@@ -408,6 +408,9 @@ public partial class MainWindow : Window
     {
         PortBinding? binding = SelectedBinding;
         ChatGptStartButton.Content = binding is null ? "保存并启动 ChatGPT" : $"保存并启动 ChatGPT（走{binding.PreviewPort}）";
+        IdlePortsText.Text = _draft is null ? "" : ManagerCoordinator.IdleSummary(_draft);
+        AssignIdleButton.IsEnabled = _draft?.Bindings.Any(item => !item.IsAssigned && item.Chain is not { Enabled: true }) == true;
+        LocalLaunchButton.IsEnabled = ChatGptStartButton.IsEnabled = DesktopShortcutButton.IsEnabled = binding?.IsAssigned == true;
         LocalLaunchButton.Content = _draft?.Kind == "antigravity" ? $"启动 Antigravity App · {binding?.PreviewPort}" : $"本地启动 · {binding?.PreviewPort}";
         DesktopShortcutButton.Visibility = _draft?.Kind == "antigravity" ? Visibility.Visible : Visibility.Collapsed;
         AntigravityShortcutPanel.Visibility = DesktopShortcutButton.Visibility;
@@ -426,8 +429,13 @@ public partial class MainWindow : Window
             string landing = chain.LandingMode == "subscription" ? chain.LandingNode : string.IsNullOrEmpty(chain.LandingNode) ? "自定义落地" : chain.LandingNode;
             node = front + " → " + landing;
         }
-        SelectedBindingSummary.Text = $"{state} · {node}";
-        SelectedBindingSummary.ToolTip = $"代理端口：{binding.PreviewPort}；所选链路节点：{node}。迁移源端口仅供核对，不会改写代理端口。";
+        if (!binding.IsAssigned)
+        {
+            bool previousListener = _draft is not null && _runningInstances.GetValueOrDefault(_draft.Id) && AppliedPortMatches(_draft, binding);
+            state = previousListener ? "未指派 · 旧配置仍在运行" : "闲置 · 未指派";
+        }
+        SelectedBindingSummary.Text = string.IsNullOrWhiteSpace(node) ? state : $"{state} · {node}";
+        SelectedBindingSummary.ToolTip = $"代理端口 {binding.PreviewPort}，{state}。{node}";
         return;
     }
 
@@ -436,7 +444,7 @@ public partial class MainWindow : Window
     {
         InstanceProfile? saved = _manager?.Settings.Instances.FirstOrDefault(item => item.Id == _draft?.Id);
         PortBinding? savedBinding = saved?.Bindings.FirstOrDefault(item => item.Id == binding.Id);
-        return saved is not null && _runningInstances.GetValueOrDefault(saved.Id) && !string.IsNullOrWhiteSpace(saved.AppliedConfigPath) && !saved.NeedsReconcile
+        return binding.IsAssigned && saved is not null && _runningInstances.GetValueOrDefault(saved.Id) && !string.IsNullOrWhiteSpace(saved.AppliedConfigPath) && !saved.NeedsReconcile
             && AppliedPortMatches(saved, binding)
             && savedBinding is not null && SameBindingExceptSelection(savedBinding, binding)
             && string.Equals(DraftSelection(savedBinding), DraftSelection(binding), StringComparison.Ordinal);
@@ -512,7 +520,7 @@ public partial class MainWindow : Window
         {
             foreach (PortBinding savedBinding in saved!.Bindings)
             {
-                if (!AppliedPortMatches(saved, savedBinding)) { continue; }
+                if (!savedBinding.IsAssigned || !AppliedPortMatches(saved, savedBinding)) { continue; }
                 foreach (string role in BindingRoles(savedBinding, nodeName))
                 {
                     labels.Add($"已绑定 {savedBinding.PreviewPort} · {role}");
@@ -523,7 +531,7 @@ public partial class MainWindow : Window
         foreach (PortBinding draftBinding in profile.Bindings)
         {
             PortBinding? savedBinding = saved?.Bindings.FirstOrDefault(item => item.Id == draftBinding.Id);
-            bool appliedBinding = hasAppliedConfig && savedBinding is not null && AppliedPortMatches(saved!, draftBinding) && SameBindingExceptSelection(savedBinding, draftBinding);
+            bool appliedBinding = hasAppliedConfig && savedBinding?.IsAssigned == true && AppliedPortMatches(saved!, draftBinding) && SameBindingExceptSelection(savedBinding, draftBinding);
             foreach (string role in BindingRoles(draftBinding, nodeName))
             {
                 bool alreadyApplied = appliedBinding && BindingRoles(savedBinding!, nodeName).Contains(role, StringComparer.Ordinal);
@@ -689,6 +697,41 @@ public partial class MainWindow : Window
         return;
     }
 
+    /// <summary>解除单跳绑定只修改草稿，避免直接中断已有连接。Codex，2026-10-17。</summary>
+    private void Unassign_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || SelectedBinding is not PortBinding binding) { return; }
+        if (binding.Chain is { Enabled: true }) { SetFeedback("请先在两跳链路中关闭该链路。", true); return; }
+        binding.Node = "";
+        RefreshAssignments($"端口 {binding.PreviewPort} 已解除指派。点击应用实例更新监听。");
+        return;
+    }
+
+    /// <summary>批量指派仅覆盖闲置单跳端口，不改写两跳出口。Codex，2026-10-17。</summary>
+    private void AssignIdle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_draft is null || _busy) { return; }
+        if (NodesGrid.SelectedItems.Count != 1 || NodesGrid.SelectedItem is not NodeInfo node ||
+            node.Name.StartsWith("[LANDING_", StringComparison.Ordinal))
+        {
+            SetFeedback("请只选择一个主订阅节点。", true);
+            return;
+        }
+        var idle = _draft.Bindings.Where(item => !item.IsAssigned && item.Chain is not { Enabled: true }).ToArray();
+        foreach (var binding in idle) { binding.Node = node.Name; }
+        RefreshAssignments($"已指派 {idle.Length} 个闲置单跳端口，点击应用实例生效。");
+        return;
+    }
+
+    private void RefreshAssignments(string message)
+    {
+        BindingsGrid.Items.Refresh();
+        RefreshNodeBindingStatuses();
+        UpdateBindingSummary();
+        SetFeedback(message);
+        return;
+    }
+
     /// <summary>将所选节点赋给对应链路角色，并明确首次应用与即时切换的区别；Codex，2026-11-12。</summary>
     private void AssignNode_Click(object sender, RoutedEventArgs e)
     {
@@ -816,7 +859,7 @@ public partial class MainWindow : Window
                 ? await _manager.RefreshAndApplySubscriptionAsync(id, progress, token)
                 : await _manager.LoadSubscriptionAsync(id, false, progress, token);
             ShowOperationResult(result);
-            if (result.Success)
+            if (result.Success || result.Status == "NeedsAssignment")
             {
                 // 查看时目录可能新于业务核心，刷新应用成功后则使用本次快照的目录。
                 var current = _manager.Settings.Instances.First(item => item.Id == id);
@@ -838,7 +881,7 @@ public partial class MainWindow : Window
         {
             var result = await _manager!.ApplyInstanceAsync(id, progress, token);
             ShowOperationResult(result);
-            if (result.Success && id == CurrentId()) { LoadDraft(JsonDefaults.Clone(_manager.Settings.Instances.First(item => item.Id == id))); }
+            if ((result.Success || result.Status == "NeedsAssignment") && id == CurrentId()) { LoadDraft(JsonDefaults.Clone(_manager.Settings.Instances.First(item => item.Id == id))); }
             if ((!result.Success || result.Status == "AppliedWithCacheWarning") && id == CurrentId()) { _subscriptionSyncVersion++; SubscriptionSyncText.Text = "订阅状态未核实"; }
             return;
         });
@@ -858,7 +901,7 @@ public partial class MainWindow : Window
         try
         {
             InstanceProfile instance = _manager.Settings.Instances.First(item => item.Id == id);
-            int[] ports = instance.Bindings.Select(binding => binding.PreviewPort).Append(instance.ControllerPort).Distinct().ToArray();
+            int[] ports = instance.ActiveBindings.Select(binding => binding.PreviewPort).Append(instance.ControllerPort).Distinct().ToArray();
             var owners = await PortConflictInspector.QueryManyAsync(ports, CancellationToken.None);
             if (ports.Any(port => !owners.TryGetValue(port, out var occupants) || !occupants.Any(owner => IsExpectedManagedCore(owner, instance))))
             {
@@ -891,6 +934,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!binding.IsAssigned || !_manager.Settings.Instances.Single(item => item.Id == _draft.Id).ActiveBindings.Any(item => item.Id == binding.Id))
+        {
+            SetFeedback("该端口尚未启用，请先指派节点并应用实例。", true);
+            return;
+        }
         if (!IsOnlySelectedNodeChanged(_draft, binding.Id))
         {
             SetFeedback("端口、订阅或链路结构有未应用更改，请先点击“应用实例”，再切换节点。", true);
@@ -1488,7 +1536,12 @@ public partial class MainWindow : Window
     /// <summary>根据节点来源选择真实的单跳、前置或落地角色；Codex，2026-11-12。</summary>
     private bool AssignDraftNode(PortBinding binding, string node)
     {
-        if (binding.Chain is not { Enabled: true } chain) { binding.Node = node; return true; }
+        if (binding.Chain is not { Enabled: true } chain)
+        {
+            if (node.StartsWith("[LANDING_", StringComparison.Ordinal)) { SetFeedback("单跳端口请选择主订阅节点。", true); return false; }
+            binding.Node = node;
+            return true;
+        }
         string prefix = "[" + ConfigGenerator.LandingProvider(binding) + "] ";
         if (chain.LandingMode == "subscription" && node.StartsWith(prefix, StringComparison.Ordinal)) { chain.LandingNode = node[prefix.Length..]; return true; }
         if (chain.FrontMode == "subscription") { chain.FrontNode = node; return true; }

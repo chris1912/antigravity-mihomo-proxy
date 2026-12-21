@@ -43,7 +43,7 @@ public static class ConfigGenerator
         if (string.IsNullOrWhiteSpace(secret) ||
             string.IsNullOrWhiteSpace(instance.AppliedConfigPath) ||
             !File.Exists(instance.AppliedConfigPath) ||
-            instance.Bindings.Count == 0)
+            !instance.ActiveBindings.Any())
         {
             return false;
         }
@@ -125,9 +125,9 @@ public static class ConfigGenerator
         out Dictionary<string, string> providerSources)
     {
         SettingsStore.Validate(new ManagerSettings { Instances = [instance] });
-        if (instance.Bindings.Count == 0)
+        if (!instance.ActiveBindings.Any())
         {
-            throw new InvalidDataException("实例至少需要一个预览端口绑定");
+            throw new InvalidDataException("尚未选择出口节点，请至少为一个端口指派节点。");
         }
 
         providerSources = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -143,7 +143,7 @@ public static class ConfigGenerator
             mainProvider = AddSubscriptionProvider(providers, providerSources, providerDirectory, MainProviderName, instance.SubscriptionUrl, "", "", snapshots, copyProviderFiles);
         }
 
-        foreach (PortBinding binding in instance.Bindings)
+        foreach (PortBinding binding in instance.ActiveBindings)
         {
             listeners.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
             {
@@ -250,7 +250,7 @@ public static class ConfigGenerator
     {
         ArgumentNullException.ThrowIfNull(instance);
         Dictionary<string, string> selections = new(StringComparer.Ordinal);
-        foreach (PortBinding binding in instance.Bindings)
+        foreach (PortBinding binding in instance.ActiveBindings)
         {
             ChainSpec? chain = binding.Chain;
             if (chain is not { Enabled: true })

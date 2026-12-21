@@ -197,7 +197,7 @@ internal sealed class PipeServer : IAsyncDisposable
                     var rows = _manager.Settings.Instances.Select(instance => new
                     {
                         instance.Id, instance.Name, instance.Kind, instance.ControllerPort,
-                        bindings = instance.Bindings.Select(binding => new { binding.Id, binding.OriginalPort, binding.PreviewPort, binding.Node })
+                        bindings = instance.Bindings.Select(binding => new { binding.Id, binding.OriginalPort, binding.PreviewPort, binding.Node, assigned = binding.IsAssigned })
                     });
                     return IpcJson.Element(rows);
                 }

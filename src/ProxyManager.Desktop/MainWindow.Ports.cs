@@ -18,6 +18,24 @@ public partial class MainWindow
         if (_draft is null || _manager is null || _busy) { return false; }
         try { CopyEditorsIntoDraft(); }
         catch (Exception ex) { ShowError(ex); return false; }
+        // 旧版本可能已缓存新订阅，却仍保留旧选择。先用真实目录核对，再决定哪些端口需要接管。
+        InstanceProfile savedProfile = _manager.Settings.Instances.Single(item => item.Id == _draft.Id);
+        if (_draft.SubscriptionUrl != savedProfile.SubscriptionUrl || ManagerCoordinator.HasMissingSelections(_draft))
+        {
+            string requestedId = _draft.Id;
+            if (!await SaveDraftBeforeOperationAsync()) { return false; }
+            bool loaded = false;
+            await RunOperationAsync(async (progress, token) =>
+            {
+                var result = await _manager.LoadSubscriptionAsync(requestedId, false, progress, token);
+                ShowOperationResult(result);
+                if (!result.Success || requestedId != CurrentId()) { return; }
+                LoadDraft(JsonDefaults.Clone(_manager.Settings.Instances.Single(item => item.Id == requestedId)));
+                loaded = true;
+                return;
+            });
+            if (!loaded || _draft?.Id != requestedId) { return false; }
+        }
         InstanceProfile profile = JsonDefaults.Clone(_draft);
         try
         {
@@ -25,9 +43,9 @@ public partial class MainWindow
             settings.Instances.RemoveAll(item => item.Id == profile.Id);
             settings.Instances.Add(profile);
             SettingsStore.Validate(settings);
-            foreach (PortBinding binding in profile.Bindings)
+            if (!profile.ActiveBindings.Any())
             {
-                if (binding.Chain is not { Enabled: true } && string.IsNullOrWhiteSpace(binding.Node)) { throw new InvalidOperationException($"端口 {binding.PreviewPort} 尚未选择节点，未结束占用者。"); }
+                throw new InvalidOperationException("没有可启用的端口，请至少指派一个节点。原监听保持不变。");
             }
         }
         catch (Exception ex) { ShowError(ex); return false; }
@@ -129,7 +147,7 @@ public partial class MainWindow
             {
                 PortConflictInspector.PortOwner? current = (await PortConflictInspector.QueryAsync(confirmed.Port, token)).FirstOrDefault(owner => owner.Pid == confirmed.Owner.Pid);
                 using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-                int[] requested = profile.Bindings.Select(binding => binding.PreviewPort).Append(profile.ControllerPort).Distinct().ToArray();
+                int[] requested = profile.ActiveBindings.Select(binding => binding.PreviewPort).Append(profile.ControllerPort).Distinct().ToArray();
                 if (current is null || current.Pid <= 4 || current.Pid == Environment.ProcessId || current.StartTicks <= 0 ||
                     !string.Equals(current.OwnerSid, identity.User?.Value, StringComparison.Ordinal) || current.StartTicks != confirmed.Owner.StartTicks ||
                     !string.Equals(current.ImagePath, confirmed.Owner.ImagePath, StringComparison.OrdinalIgnoreCase) ||
@@ -183,7 +201,7 @@ public partial class MainWindow
     private async Task<Dictionary<int, (PortConflictInspector.PortOwner Owner, int Port)>> QueryApplyPortConflictsAsync(InstanceProfile profile, CancellationToken token, bool includeOwned = false)
     {
         Dictionary<int, (PortConflictInspector.PortOwner Owner, int Port)> conflicts = [];
-        int[] requested = profile.Bindings.Select(binding => binding.PreviewPort).Append(profile.ControllerPort).Distinct().ToArray();
+        int[] requested = profile.ActiveBindings.Select(binding => binding.PreviewPort).Append(profile.ControllerPort).Distinct().ToArray();
         Dictionary<int, PortConflictInspector.PortOwner[]> ownersByPort = await PortConflictInspector.QueryManyAsync(requested, token);
         foreach ((int port, PortConflictInspector.PortOwner[] owners) in ownersByPort)
         {

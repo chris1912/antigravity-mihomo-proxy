@@ -19,6 +19,9 @@ public sealed class InstanceProfile
     public string SubscriptionUrl { get; set; } = "";
     public int ControllerPort { get; set; }
     public List<PortBinding> Bindings { get; set; } = [];
+    // 仅隔离目录读取允许空选择组，业务配置始终排除闲置端口。Codex，2026-10-17。
+    [JsonIgnore] internal bool CatalogOnly { get; set; }
+    [JsonIgnore] internal IEnumerable<PortBinding> ActiveBindings => Bindings.Where(binding => CatalogOnly || binding.IsAssigned);
     public bool StrictNoDirect { get; set; }
     public string ExpectedExitIp { get; set; } = "";
     public LaunchProfile Launch { get; set; } = new();
@@ -35,6 +38,11 @@ public sealed class PortBinding
     public int PreviewPort { get; set; }
     public string Node { get; set; } = "";
     public ChainSpec? Chain { get; set; }
+    // 保留端口和稳定标识，链路缺任一订阅角色时整条链路闲置，禁止降级单跳。
+    [JsonIgnore] internal bool IsAssigned => Chain is { Enabled: true } chain
+        ? (chain.FrontMode != "subscription" || !string.IsNullOrWhiteSpace(chain.FrontNode))
+            && (chain.LandingMode != "subscription" || !string.IsNullOrWhiteSpace(chain.LandingNode))
+        : !string.IsNullOrWhiteSpace(Node);
     [JsonIgnore] public string GroupName => "PORT_" + Id;
     [JsonIgnore] public string InboundName => "IN_" + Id;
 }

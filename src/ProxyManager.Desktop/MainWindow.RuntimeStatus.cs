@@ -26,7 +26,8 @@ public partial class MainWindow
             var instance = _manager?.Settings.Instances.FirstOrDefault(item => item.Id == id);
             if (instance is null) { return; }
             var listening = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(endpoint => endpoint.Port).ToHashSet();
-            _runningInstances[id] = listening.Contains(instance.ControllerPort) && instance.Bindings.Count > 0 && instance.Bindings.All(binding => listening.Contains(binding.PreviewPort));
+            // 未分配的端口保留在编辑器，不参与运行状态判定。Codex，2026-10-17。
+            _runningInstances[id] = listening.Contains(instance.ControllerPort) && instance.ActiveBindings.All(binding => listening.Contains(binding.PreviewPort));
         }
         catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or KeyNotFoundException or UnauthorizedAccessException)
         {

@@ -73,7 +73,7 @@
             </ComboBox>
             <WrapPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal">
               <Button Content="复用主订阅" Click="ReuseSubscription_Click" Style="{StaticResource ToolbarButton}"/>
-              <Button Content="加载订阅（仅查看）" Click="LoadCached_Click" Style="{StaticResource ToolbarPrimaryButton}" ToolTip="优先使用缓存加载节点，不改变运行配置。"/>
+              <Button Content="加载订阅（仅查看）" Click="LoadCached_Click" Style="{StaticResource ToolbarPrimaryButton}" ToolTip="更新节点列表并清除失效指派。运行中的监听和连接在应用前保持原状。"/>
               <Button Content="强制刷新并应用" Click="ForceLoad_Click" Style="{StaticResource ToolbarButton}" ToolTip="重新下载订阅并应用到当前实例，不主动结束运行核心。"/>
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                 <CheckBox x:Name="StrictNoDirectBox" Content="严格无 DIRECT" FontSize="12" Margin="3,2,10,2" VerticalAlignment="Center" ToolTip="本实例不提供 DIRECT 回退，并过滤订阅中的 direct 节点；只约束进入本实例代理的流量。"/>
@@ -94,7 +94,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="95"/><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <TextBlock Text="代理端口" VerticalAlignment="Center" Margin="4"/>
             <ComboBox x:Name="BindingSelector" Grid.Column="1" MinHeight="28" VerticalAlignment="Center" SelectionChanged="BindingSelector_SelectionChanged"
-                      ToolTip="选择要应用、即时切换或探测的本地代理端口；列表端口是本实例实际监听端口。">
+                      ToolTip="选择代理端口。未指派的端口保留在列表里，应用时不会监听。">
               <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding PreviewPort}"/></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
             <TextBlock x:Name="SelectedBindingSummary" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="8,0,8,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
@@ -104,7 +104,7 @@
             <Button Content="删除端口" Click="DeleteBinding_Click" Style="{StaticResource ToolbarButton}" ToolTip="从草稿中删除所选代理端口。"/>
             <Button Content="两跳链路…" Click="EditChain_Click" Style="{StaticResource ToolbarButton}" ToolTip="为所选代理端口设置前置与落地节点。"/>
             <Button Content="指派节点到端口" Click="AssignNode_Click" Style="{StaticResource ToolbarButton}" ToolTip="把节点表中的选择写入端口草稿；应用前不会改变运行流量。"/>
-            <Button Content="应用实例" Click="Apply_Click" Style="{StaticResource ToolbarPrimaryButton}" ToolTip="验证并应用本实例的全部端口和链路设置。"/>
+            <Button Content="应用实例" Click="Apply_Click" Style="{StaticResource ToolbarPrimaryButton}" ToolTip="只启用已指派的端口，其他端口保留在列表中。"/>
             <Button Content="即时切换" Click="Switch_Click" Style="{StaticResource ToolbarButton}" ToolTip="只切换所选代理端口的已应用节点，保持其他端口不变。"/>
             </UniformGrid>
           </Grid>
@@ -175,6 +175,11 @@
               </DataGrid.Columns>
             </DataGrid>
           </Expander>
+          <WrapPanel Margin="0,2">
+            <Button Content="解除当前绑定" Click="Unassign_Click" Style="{StaticResource ToolbarButton}" ToolTip="保留端口号，下一次应用时取消该单跳监听。"/>
+            <Button x:Name="AssignIdleButton" Content="指派给所有闲置单跳端口" Click="AssignIdle_Click" Style="{StaticResource ToolbarButton}"/>
+            <TextBlock x:Name="IdlePortsText" Margin="8,0" VerticalAlignment="Center" Foreground="Firebrick" TextWrapping="Wrap"/>
+          </WrapPanel>
           <Expander x:Name="GenericLaunchPanel" Header="出口锁定与程序启动" IsExpanded="False" Margin="3,0,3,0">
             <Grid Margin="0,4,0,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="95"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
